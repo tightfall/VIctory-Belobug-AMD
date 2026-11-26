@@ -858,6 +858,16 @@ pub(crate) static PREPARING: [std::sync::atomic::AtomicU64; 4] = [
 /// (staging, list scratch), shared with the processor (host copies of title
 /// memory) and the graphics card's own (indirect arguments, twins' copies).
 /// For the memory line: against what is alive, they show what was let go.
+/// Frame generation's present may go in a list sent ahead like any other
+/// (`VICTORY_FRAMEGEN_AHEAD=1`). Off, it waits for the one list, as
+/// avatarmanz/VIctory-7900XTX#53 has it (a present sent ahead crashed a run
+/// there after 4 minutes); that wait was 11-49 ms a frame on an RX 9070.
+#[cfg(feature = "diagnostics")]
+fn framegen_ahead() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_FRAMEGEN_AHEAD").is_some_and(|v| v == "1"))
+}
+
 pub(crate) static MADE: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 
 /// What of that is alive now, for the memory line (`MADE` counts what was
@@ -9779,7 +9789,7 @@ impl Host {
             // upstream runs it with, not one sent ahead: in a sent-ahead
             // list it crashed a run freeing objects (`bury`) after 4 minutes.
             #[cfg(feature = "diagnostics")]
-            let read_now = read_now || p.framegen.is_some();
+            let read_now = read_now || (p.framegen.is_some() && !framegen_ahead());
             let slot = if late_free_present() && !read_now {
                 let finished = FINISHED.load(Ordering::Acquire);
                 p.ahead.iter().position(|(_, flown)| *flown <= finished).or_else(|| {
